@@ -1,4 +1,10 @@
-use anyhow::{anyhow, bail, ensure, Context, Result};
+mod checks;
+mod contracts;
+mod http;
+mod writes;
+
+use anyhow::{bail, ensure, Context, Result};
+use http::{encode_query, segment, Api, Payload, Resp};
 use reqwest::{blocking::Client, redirect::Policy, Url};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, env, fs, path::PathBuf, time::Duration};
@@ -18,209 +24,143 @@ fn origin(key: &str, default: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
-fn login(http: &Client) -> Result<(String, String)> {
-    let api = origin("FIELDWORK_API", API)?;
-    let auth = origin("FIELDWORK_AUTH", AUTH)?;
-    let raw = http
-        .get(format!("{SITE}/config.js"))
-        .send()?
-        .error_for_status()?
-        .text()?;
-    let config: Value = serde_json::from_str(
-        raw.trim()
-            .strip_prefix("window.WAREHOUSE_CONFIG = ")
-            .context("Unexpected Vercel config")?
-            .trim_end_matches(';'),
+pub fn parse_config(raw: &str) -> Result<Value> {
+    let trimmed = raw.trim();
+    let body = trimmed
+        .strip_prefix("window.WAREHOUSE_CONFIG = ")
+        .context("Unexpected config.js format")?
+        .trim_end_matches(';');
+    serde_json::from_str(body).context("Invalid config.js JSON")
+}
+
+pub fn token_request(api: &Api, username: &str, password: &str) -> Result<Resp> {
+    api.send(
+        "POST",
+        &format!(
+            "{}/realms/fieldwork/protocol/openid-connect/token",
+            api.auth
+        ),
+        None,
+        &[],
+        Payload::Form(vec![
+            ("client_id", "fieldwork-web".into()),
+            ("grant_type", "password".into()),
+            ("username", username.into()),
+            ("password", password.into()),
+        ]),
+    )
+}
+
+fn fetch_config(api: &Api) -> Result<Value> {
+    let resp = api.send(
+        "GET",
+        &format!("{}/config.js", api.site),
+        None,
+        &[],
+        Payload::Empty,
     )?;
     ensure!(
-        config["apiBase"] == api
-            && config["keycloakUrl"] == auth
-            && config["keycloakRealm"] == "fieldwork"
-            && config["keycloakClientId"] == "fieldwork-web",
+        resp.status == 200,
+        "config.js returned HTTP {}",
+        resp.status
+    );
+    parse_config(&resp.text())
+}
+
+fn verify_deployment(api: &Api) -> Result<()> {
+    let config = fetch_config(api)?;
+    let matches = config["apiBase"].as_str() == Some(api.base.as_str())
+        && config["hubBase"].as_str() == Some(api.base.as_str())
+        && config["keycloakUrl"].as_str() == Some(api.auth.as_str())
+        && config["keycloakRealm"] == "fieldwork"
+        && config["keycloakClientId"] == "fieldwork-web";
+    ensure!(
+        matches,
         "Deployment changed: verify API and Keycloak origins before updating pins"
     );
-    let user = env::var("FIELDWORK_USER").unwrap_or_default();
-    let password = env::var("FIELDWORK_PASSWORD").unwrap_or_default();
+    Ok(())
+}
+
+fn login(api: &mut Api, password: &str) -> Result<()> {
+    let username = api.username.clone();
+    let resp = token_request(api, &username, password)?;
     ensure!(
-        !user.trim().is_empty() && !password.is_empty(),
-        "Missing FIELDWORK_USER or FIELDWORK_PASSWORD. Copy .env.example to .env and fill it in."
+        resp.status == 200,
+        "Keycloak sign-in failed: HTTP {} {}",
+        resp.status,
+        resp.text().trim()
     );
-    let login: Value = http
-        .post(format!(
-            "{auth}/realms/fieldwork/protocol/openid-connect/token"
-        ))
-        .form(&[
-            ("client_id", "fieldwork-web"),
-            ("grant_type", "password"),
-            ("username", user.trim()),
-            ("password", &password),
-        ])
-        .send()?
-        .error_for_status()
-        .context("Keycloak sign-in failed")?
-        .json()?;
-    Ok((
-        api,
-        login["access_token"]
-            .as_str()
-            .context("Missing token")?
-            .into(),
-    ))
+    let login: Value = resp.json().context("Invalid Keycloak token response")?;
+    let token = login["access_token"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .context("Missing access_token in Keycloak response")?;
+    api.token = token.to_owned();
+    Ok(())
 }
 
-// OpenAPI 3.0 extends Draft 4 with nullable fields.
-fn normalize(value: &mut Value) {
-    match value {
-        Value::Object(map) => {
-            let nullable = map.remove("nullable") == Some(json!(true));
-            map.values_mut().for_each(normalize);
-            if nullable {
-                let schema = value.take();
-                *value = json!({"anyOf":[schema,{"type":"null"}]});
-            }
-        }
-        Value::Array(list) => list.iter_mut().for_each(normalize),
-        _ => {}
-    }
-}
-
-struct Suite {
-    http: Client,
-    api: String,
-    token: String,
-    schemas: BTreeMap<String, Value>,
-    results: BTreeMap<String, Value>,
+pub struct Suite {
+    pub api: Api,
+    pub results: BTreeMap<String, Value>,
 }
 
 impl Suite {
-    fn new() -> Result<Self> {
+    fn new(username: String) -> Result<Self> {
+        let site = origin("FIELDWORK_SITE", SITE)?;
+        let base = origin("FIELDWORK_API", API)?;
+        let auth = origin("FIELDWORK_AUTH", AUTH)?;
         let http = Client::builder()
             .timeout(Duration::from_secs(30))
             .redirect(Policy::none())
             .build()?;
-        let mut schemas = BTreeMap::new();
+        let api = Api::new(http, base, site, auth, username)?;
         let mut results = BTreeMap::new();
-        for (service, raw) in [
-            ("asset", include_str!("../contracts/asset.json")),
-            ("workflow", include_str!("../contracts/workflow.json")),
-            ("identity", include_str!("../contracts/identity.json")),
-            ("execution", include_str!("../contracts/execution.json")),
-            (
-                "collaboration",
-                include_str!("../contracts/collaboration.json"),
-            ),
-            ("reporting", include_str!("../contracts/reporting.json")),
-        ] {
-            let mut spec: Value = serde_json::from_str(raw)?;
-            normalize(&mut spec);
-            for (path, methods) in spec["paths"].as_object().context("Missing paths")? {
-                if path == "/health" || methods.get("get").is_none() {
-                    continue;
-                }
-                let mut schema = methods["get"]["responses"]["200"]["content"]["application/json"]
-                    ["schema"]
-                    .clone();
-                if path != "/api/assets/media/{file}" {
-                    ensure!(schema.is_object(), "Missing GET schema: {path}");
-                    schema["components"] = spec["components"].clone();
-                }
-                ensure!(
-                    schemas.insert(path.clone(), schema).is_none(),
-                    "Duplicate GET route: {path}"
-                );
+        for (key, op) in &api.contracts.ops {
+            if op.method == "GET" {
                 results.insert(
-                    format!("GET {path}"),
-                    json!({"service":service,"status":"skipped"}),
+                    format!("Read: {key}"),
+                    json!({"service": op.service, "status": "skipped"}),
                 );
             }
         }
         results.insert(
-            "GET /health".into(),
-            json!({"service":"gateway","status":"skipped"}),
+            "Read: GET /health".into(),
+            json!({"service": "gateway", "status": "skipped"}),
         );
-        Ok(Self {
-            http,
-            api: String::new(),
-            token: String::new(),
-            schemas,
-            results,
-        })
+        Ok(Self { api, results })
     }
 
-    fn request(&self, path: &str, params: &[(&str, &str)]) -> Result<Value> {
-        if path == "/health" {
-            let r = self.http.get(format!("{}/health", self.api)).send()?;
-            ensure!(
-                r.status() == 200 && r.text()?.trim() == "ok",
-                "Gateway unhealthy"
-            );
-            return Ok(Value::Null);
-        }
-        let schema = self.schemas.get(path).context("Unknown GET route")?;
-        let mut route = path.to_owned();
-        let mut query = vec![];
-        for &(key, value) in params {
-            let placeholder = format!("{{{key}}}");
-            if route.contains(&placeholder) {
-                ensure!(
-                    !value.is_empty()
-                        && !matches!(value, "." | "..")
-                        && value
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)),
-                    "Invalid path value"
+    pub fn run<T>(
+        &mut self,
+        key: &str,
+        service: &str,
+        f: impl FnOnce(&Api) -> Result<T>,
+    ) -> Option<T> {
+        match f(&self.api) {
+            Ok(value) => {
+                self.results.insert(
+                    key.to_owned(),
+                    json!({"service": service, "status": "passed"}),
                 );
-                route = route.replace(&placeholder, value);
-            } else {
-                query.push((key, value));
+                Some(value)
+            }
+            Err(error) => {
+                self.results.insert(
+                    key.to_owned(),
+                    json!({"service": service, "status": "failed", "error": error.to_string()}),
+                );
+                None
             }
         }
-        ensure!(!route.contains('{'), "Missing path parameter");
-        let mut req = self
-            .http
-            .get(format!("{}{route}", self.api))
-            .bearer_auth(&self.token);
-        if !query.is_empty() {
-            req = req.query(&query);
-        }
-        let response = req.send().map_err(|e| e.without_url())?;
-        ensure!(
-            response.status() == 200,
-            "Unexpected HTTP {}",
-            response.status()
-        );
-        if path == "/api/assets/media/{file}" {
-            ensure!(
-                response
-                    .headers()
-                    .get("content-type")
-                    .is_some_and(|v| v.as_bytes().starts_with(b"image/png")),
-                "Expected PNG"
-            );
-            ensure!(
-                response.bytes()?.starts_with(b"\x89PNG\r\n\x1a\n"),
-                "Invalid PNG"
-            );
-            return Ok(Value::Null);
-        }
-        let data: Value = response.json().context("Invalid JSON response")?;
-        let validator = jsonschema::options()
-            .with_draft(jsonschema::Draft::Draft4)
-            .should_validate_formats(true)
-            .build(schema)
-            .map_err(|_| anyhow!("Invalid contract schema"))?;
-        validator
-            .validate(&data)
-            .map_err(|e| anyhow!("Schema mismatch at {} ({})", e.instance_path, e.schema_path))?;
-        Ok(data)
     }
 
     // Continue independent reads after failures; dependent routes remain skipped.
     fn get(&mut self, path: &str, params: &[(&str, &str)]) -> Value {
-        let result = self.request(path, params);
+        let row_key = format!("Read: GET {path}");
+        let result = read_request(&self.api, path, params);
         let row = self
             .results
-            .get_mut(&format!("GET {path}"))
+            .get_mut(&row_key)
             .expect("GET missing from contracts");
         match result {
             Ok(data) => {
@@ -235,59 +175,71 @@ impl Suite {
         }
     }
 
-    fn execute(&mut self) -> Result<()> {
-        (self.api, self.token) = login(&self.http)?;
-        for path in [
-            "/health",
-            "/api/identity/directory",
-            "/api/identity/users",
-            "/api/collaboration/directory",
-            "/api/collaboration/presence",
-            "/api/reporting/dashboard",
-        ] {
-            self.get(path, &[]);
+    fn execute(&mut self, password: &str, write: bool) -> Result<()> {
+        verify_deployment(&self.api)?;
+        login(&mut self.api, password)?;
+        checks::run_read_only(self);
+        if write {
+            writes::run_write(self);
         }
-        let tasks = self.get("/api/tasks", &[]);
-        if let Some(id) = tasks[0]["id"].as_str() {
-            self.get("/api/tasks/{id}", &[("id", id)]);
-            self.get("/api/collaboration/sessions", &[("executionId", id)]);
-        }
-        let workflows = self.get("/api/workflows", &[]);
-        if let Some(id) = workflows[0]["id"].as_str() {
-            self.get("/api/workflows/{id}", &[("id", id)]);
-        }
-        if let Some(w) = workflows
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|w| w["version"].as_u64().unwrap_or(0) > 0)
-        {
-            if let Some(id) = w["id"].as_str() {
-                self.get(
-                    "/api/workflows/{id}/versions/{version}",
-                    &[("id", id), ("version", &w["version"].to_string())],
-                );
-            }
-        }
-        let assets = self.get("/api/assets", &[]);
-        if let Some(id) = assets[0]["id"].as_str() {
-            self.get("/api/assets/{id}", &[("id", id)]);
-        }
-        if let Some(code) = assets
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|a| a["code"].as_str())
-            .find(|s| !s.is_empty())
-        {
-            self.get("/api/assets/resolve", &[("code", code)]);
-        }
-        self.get(
-            "/api/assets/media/{file}",
-            &[("file", "pallet-jack-qr.png")],
-        );
         Ok(())
     }
+}
+
+fn read_request(api: &Api, path: &str, params: &[(&str, &str)]) -> Result<Value> {
+    if path == "/health" {
+        let resp = api.send(
+            "GET",
+            &format!("{}/health", api.base),
+            None,
+            &[],
+            Payload::Empty,
+        )?;
+        let body = resp.text();
+        ensure!(
+            resp.status == 200 && body.trim() == "ok",
+            "Gateway unhealthy: HTTP {} {}",
+            resp.status,
+            body.trim()
+        );
+        return Ok(Value::Null);
+    }
+    let contract_key = format!("GET {path}");
+    let mut route = path.to_owned();
+    let mut query = Vec::new();
+    for &(key, value) in params {
+        let placeholder = format!("{{{key}}}");
+        if route.contains(&placeholder) {
+            route = route.replace(&placeholder, segment(value)?);
+        } else {
+            query.push(format!("{}={}", encode_query(key), encode_query(value)));
+        }
+    }
+    ensure!(!route.contains('{'), "Missing path parameter");
+    if !query.is_empty() {
+        route.push('?');
+        route.push_str(&query.join("&"));
+    }
+    if path == "/api/assets/media/{file}" {
+        let resp = api.send("GET", &api.api_url(&route), None, &[], Payload::Empty)?;
+        api.check_documented(&contract_key, &resp, &[200])?;
+        ensure!(
+            resp.header("content-type")
+                .is_some_and(|v| v.to_ascii_lowercase().starts_with("image/png")),
+            "Expected PNG"
+        );
+        ensure!(resp.bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "Invalid PNG");
+        return Ok(Value::Null);
+    }
+    api.call_as(
+        &contract_key,
+        "GET",
+        &route,
+        Some(&api.token),
+        &[],
+        Payload::Empty,
+        &[200],
+    )
 }
 
 fn main() -> Result<()> {
@@ -297,19 +249,45 @@ fn main() -> Result<()> {
         eprintln!("Using {}", path.display());
     }
     let mut args = env::args().skip(1);
-    let mut output = PathBuf::from("reports/deployed.json");
+    let mut output: Option<PathBuf> = None;
+    let mut write = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--report" => output = PathBuf::from(args.next().context("Missing report path")?),
+            "--report" => output = Some(PathBuf::from(args.next().context("Missing report path")?)),
+            "--write" => write = true,
             "-h" | "--help" => {
-                println!("fieldwork-check [--report PATH]\nCheck the deployed Fieldwork API (read-only).");
+                println!(
+                    "fieldwork-check [--write] [--report PATH]\n\
+                     Check the deployed Fieldwork site: frontend assets, Keycloak OIDC,\n\
+                     CORS, authentication, OpenAPI reads and non-mutating validation probes.\n\
+                     The default run is read-only.\n\
+                     --write  Also exercise every write route against the deployed demo, then\n\
+                     delete the temporary user, asset and workflow. Completed/cancelled tasks,\n\
+                     uploaded attachment media and audit events remain."
+                );
                 return Ok(());
             }
             _ => bail!("Unknown option {arg}; see --help"),
         }
     }
-    let mut suite = Suite::new()?;
-    let result = suite.execute();
+    let user = env::var("FIELDWORK_USER")
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let password = env::var("FIELDWORK_PASSWORD").unwrap_or_default();
+    ensure!(
+        !user.is_empty() && !password.is_empty(),
+        "Missing FIELDWORK_USER or FIELDWORK_PASSWORD. Copy .env.example to .env and fill it in."
+    );
+    let output = output.unwrap_or_else(|| {
+        PathBuf::from(if write {
+            "reports/deployed-write.json"
+        } else {
+            "reports/deployed.json"
+        })
+    });
+    let mut suite = Suite::new(user)?;
+    let result = suite.execute(&password, write);
     let total = suite.results.len();
     let mut passed = 0;
     for (key, row) in &suite.results {
@@ -318,12 +296,20 @@ fn main() -> Result<()> {
         }
         println!(
             "{} {key} {}",
-            row["status"].as_str().unwrap(),
+            row["status"].as_str().unwrap_or("unknown"),
             row["error"].as_str().unwrap_or("")
         );
     }
-    let report = json!({"site":SITE,"passed":passed,"total":total,"operations":suite.results,
-        "error":result.as_ref().err().map(|e|e.to_string())});
+    let report = json!({
+        "site": suite.api.site,
+        "api": suite.api.base,
+        "auth": suite.api.auth,
+        "mode": if write { "write" } else { "read-only" },
+        "passed": passed,
+        "total": total,
+        "operations": suite.results,
+        "error": result.as_ref().err().map(|e| e.to_string())
+    });
     if let Some(dir) = output.parent() {
         fs::create_dir_all(dir)?;
     }
