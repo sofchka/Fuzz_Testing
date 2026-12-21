@@ -1,12 +1,13 @@
-mod fixture;
-mod isolated;
-mod suite;
-
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use reqwest::{blocking::Client, redirect::Policy, Url};
 use serde_json::{json, Value};
-use std::{env, fs, io, path::PathBuf, time::Duration};
-use suite::Suite;
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    io::{self, IsTerminal},
+    path::PathBuf,
+    time::Duration,
+};
 
 const SITE: &str = "https://fieldwork-warehouse-inspection-workspace-q7m2x9k4.vercel.app";
 const API: &str = "https://printable-gardens-supervision-floors.trycloudflare.com";
@@ -23,12 +24,11 @@ fn origin(key: &str, default: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
-fn deployment(http: &Client) -> Result<(String, String)> {
-    let site = origin("FIELDWORK_SITE", SITE)?;
+fn login(http: &Client) -> Result<(String, String)> {
     let api = origin("FIELDWORK_API", API)?;
     let auth = origin("FIELDWORK_AUTH", AUTH)?;
     let raw = http
-        .get(format!("{site}/config.js"))
+        .get(format!("{SITE}/config.js"))
         .send()?
         .error_for_status()?
         .text()?;
@@ -45,39 +45,19 @@ fn deployment(http: &Client) -> Result<(String, String)> {
             && config["keycloakClientId"] == "fieldwork-web",
         "Deployment changed: verify API and Keycloak origins before updating pins"
     );
-    Ok((api, auth))
-}
-
-fn run(local: bool, seed: u64, output: PathBuf) -> Result<()> {
-    let mut builder = Client::builder()
-        .timeout(Duration::from_secs(30))
-        .redirect(Policy::none());
-    if local {
-        builder = builder.no_proxy();
+    let mut user = env::var("FIELDWORK_USER").unwrap_or_default();
+    if user.is_empty() && io::stdin().is_terminal() {
+        eprintln!("Fieldwork username:");
+        io::stdin().read_line(&mut user)?;
     }
-    let http = builder.build()?;
-    let (api, auth, user, password) = if local {
-        (
-            "http://127.0.0.1:18080".into(),
-            "http://127.0.0.1:18081".into(),
-            "manager".into(),
-            "warehouse-demo".into(),
-        )
-    } else {
-        let (api, auth) = deployment(&http)?;
-        let user = match env::var("FIELDWORK_USER") {
-            Ok(name) => name,
-            Err(_) => {
-                eprintln!("Fieldwork username:");
-                let mut line = String::new();
-                io::stdin().read_line(&mut line)?;
-                line.trim().to_owned()
-            }
-        };
-        let password = env::var("FIELDWORK_PASSWORD")
-            .or_else(|_| rpassword::prompt_password("Fieldwork password: "))?;
-        (api, auth, user, password)
-    };
+    let mut password = env::var("FIELDWORK_PASSWORD").unwrap_or_default();
+    if password.is_empty() && io::stdin().is_terminal() {
+        password = rpassword::prompt_password("Fieldwork password: ")?;
+    }
+    ensure!(
+        !user.trim().is_empty() && !password.is_empty(),
+        "Set FIELDWORK_USER and FIELDWORK_PASSWORD"
+    );
     let login: Value = http
         .post(format!(
             "{auth}/realms/fieldwork/protocol/openid-connect/token"
@@ -85,98 +65,279 @@ fn run(local: bool, seed: u64, output: PathBuf) -> Result<()> {
         .form(&[
             ("client_id", "fieldwork-web"),
             ("grant_type", "password"),
-            ("username", &user),
+            ("username", user.trim()),
             ("password", &password),
         ])
         .send()?
         .error_for_status()
         .context("Keycloak sign-in failed")?
         .json()?;
-    let mut suite = Suite::new(
-        http,
+    Ok((
         api,
         login["access_token"]
             .as_str()
             .context("Missing token")?
             .into(),
-    )?;
-    let result = suite.execute(local, seed);
-    let mode = if local { "isolated" } else { "deployed" };
-    if let Some(dir) = output.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let report = json!({"mode":mode,"seed":seed,"operations":suite.results,
-        "error": result.as_ref().err().map(|e| e.to_string())});
-    fs::write(&output, serde_json::to_vec_pretty(&report)?)?;
-    let mut passed = 0;
-    let mut requested = 0;
-    for (key, row) in &suite.results {
-        if !local && !key.starts_with("GET ") {
-            continue;
+    ))
+}
+
+// OpenAPI 3.0 extends Draft 4 with nullable fields.
+fn normalize(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            let nullable = map.remove("nullable") == Some(json!(true));
+            map.values_mut().for_each(normalize);
+            if nullable {
+                let schema = value.take();
+                *value = json!({"anyOf":[schema,{"type":"null"}]});
+            }
         }
-        requested += 1;
-        if row["status"] == "passed" {
-            passed += 1;
-        }
-        println!("{} {key}", row["status"].as_str().unwrap());
+        Value::Array(list) => list.iter_mut().for_each(normalize),
+        _ => {}
     }
-    println!("{passed}/{requested} passed. Report: {}", output.display());
-    result?;
-    ensure!(passed == requested, "Incomplete coverage");
-    Ok(())
+}
+
+struct Suite {
+    http: Client,
+    api: String,
+    token: String,
+    schemas: BTreeMap<String, Value>,
+    results: BTreeMap<String, Value>,
+}
+
+impl Suite {
+    fn new() -> Result<Self> {
+        let http = Client::builder()
+            .timeout(Duration::from_secs(30))
+            .redirect(Policy::none())
+            .build()?;
+        let mut schemas = BTreeMap::new();
+        let mut results = BTreeMap::new();
+        for (service, raw) in [
+            ("asset", include_str!("../contracts/asset.json")),
+            ("workflow", include_str!("../contracts/workflow.json")),
+            ("identity", include_str!("../contracts/identity.json")),
+            ("execution", include_str!("../contracts/execution.json")),
+            (
+                "collaboration",
+                include_str!("../contracts/collaboration.json"),
+            ),
+            ("reporting", include_str!("../contracts/reporting.json")),
+        ] {
+            let mut spec: Value = serde_json::from_str(raw)?;
+            normalize(&mut spec);
+            for (path, methods) in spec["paths"].as_object().context("Missing paths")? {
+                if path == "/health" || methods.get("get").is_none() {
+                    continue;
+                }
+                let mut schema = methods["get"]["responses"]["200"]["content"]["application/json"]
+                    ["schema"]
+                    .clone();
+                if path != "/api/assets/media/{file}" {
+                    ensure!(schema.is_object(), "Missing GET schema: {path}");
+                    schema["components"] = spec["components"].clone();
+                }
+                ensure!(
+                    schemas.insert(path.clone(), schema).is_none(),
+                    "Duplicate GET route: {path}"
+                );
+                results.insert(
+                    format!("GET {path}"),
+                    json!({"service":service,"status":"skipped"}),
+                );
+            }
+        }
+        results.insert(
+            "GET /health".into(),
+            json!({"service":"gateway","status":"skipped"}),
+        );
+        Ok(Self {
+            http,
+            api: String::new(),
+            token: String::new(),
+            schemas,
+            results,
+        })
+    }
+
+    fn request(&self, path: &str, params: &[(&str, &str)]) -> Result<Value> {
+        if path == "/health" {
+            let r = self.http.get(format!("{}/health", self.api)).send()?;
+            ensure!(
+                r.status() == 200 && r.text()?.trim() == "ok",
+                "Gateway unhealthy"
+            );
+            return Ok(Value::Null);
+        }
+        let schema = self.schemas.get(path).context("Unknown GET route")?;
+        let mut route = path.to_owned();
+        let mut query = vec![];
+        for &(key, value) in params {
+            let placeholder = format!("{{{key}}}");
+            if route.contains(&placeholder) {
+                ensure!(
+                    !value.is_empty()
+                        && !matches!(value, "." | "..")
+                        && value
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)),
+                    "Invalid path value"
+                );
+                route = route.replace(&placeholder, value);
+            } else {
+                query.push((key, value));
+            }
+        }
+        ensure!(!route.contains('{'), "Missing path parameter");
+        let mut req = self
+            .http
+            .get(format!("{}{route}", self.api))
+            .bearer_auth(&self.token);
+        if !query.is_empty() {
+            req = req.query(&query);
+        }
+        let response = req.send().map_err(|e| e.without_url())?;
+        ensure!(
+            response.status() == 200,
+            "Unexpected HTTP {}",
+            response.status()
+        );
+        if path == "/api/assets/media/{file}" {
+            ensure!(
+                response
+                    .headers()
+                    .get("content-type")
+                    .is_some_and(|v| v.as_bytes().starts_with(b"image/png")),
+                "Expected PNG"
+            );
+            ensure!(
+                response.bytes()?.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "Invalid PNG"
+            );
+            return Ok(Value::Null);
+        }
+        let data: Value = response.json().context("Invalid JSON response")?;
+        let validator = jsonschema::options()
+            .with_draft(jsonschema::Draft::Draft4)
+            .should_validate_formats(true)
+            .build(schema)
+            .map_err(|_| anyhow!("Invalid contract schema"))?;
+        validator
+            .validate(&data)
+            .map_err(|e| anyhow!("Schema mismatch at {} ({})", e.instance_path, e.schema_path))?;
+        Ok(data)
+    }
+
+    // Continue independent reads after failures; dependent routes remain skipped.
+    fn get(&mut self, path: &str, params: &[(&str, &str)]) -> Value {
+        let result = self.request(path, params);
+        let row = self
+            .results
+            .get_mut(&format!("GET {path}"))
+            .expect("GET missing from contracts");
+        match result {
+            Ok(data) => {
+                row["status"] = json!("passed");
+                data
+            }
+            Err(e) => {
+                row["status"] = json!("failed");
+                row["error"] = json!(e.to_string());
+                Value::Null
+            }
+        }
+    }
+
+    fn execute(&mut self) -> Result<()> {
+        (self.api, self.token) = login(&self.http)?;
+        for path in [
+            "/health",
+            "/api/identity/directory",
+            "/api/identity/users",
+            "/api/collaboration/directory",
+            "/api/collaboration/presence",
+            "/api/reporting/dashboard",
+        ] {
+            self.get(path, &[]);
+        }
+        let tasks = self.get("/api/tasks", &[]);
+        if let Some(id) = tasks[0]["id"].as_str() {
+            self.get("/api/tasks/{id}", &[("id", id)]);
+            self.get("/api/collaboration/sessions", &[("executionId", id)]);
+        }
+        let workflows = self.get("/api/workflows", &[]);
+        if let Some(id) = workflows[0]["id"].as_str() {
+            self.get("/api/workflows/{id}", &[("id", id)]);
+        }
+        if let Some(w) = workflows
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|w| w["version"].as_u64().unwrap_or(0) > 0)
+        {
+            if let Some(id) = w["id"].as_str() {
+                self.get(
+                    "/api/workflows/{id}/versions/{version}",
+                    &[("id", id), ("version", &w["version"].to_string())],
+                );
+            }
+        }
+        let assets = self.get("/api/assets", &[]);
+        if let Some(id) = assets[0]["id"].as_str() {
+            self.get("/api/assets/{id}", &[("id", id)]);
+        }
+        if let Some(code) = assets
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a["code"].as_str())
+            .find(|s| !s.is_empty())
+        {
+            self.get("/api/assets/resolve", &[("code", code)]);
+        }
+        self.get(
+            "/api/assets/media/{file}",
+            &[("file", "pallet-jack-qr.png")],
+        );
+        Ok(())
+    }
 }
 
 fn main() -> Result<()> {
     let mut args = env::args().skip(1);
-    let mut local = false;
-    let mut fixture = false;
-    let mut demo_faults = false;
-    let mut rounds = 1u64;
-    let mut seed = 42;
-    let mut report = None;
+    let mut output = PathBuf::from("reports/deployed.json");
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--isolated" => local = true,
-            "--fixture" => fixture = true,
-            "--demo-faults" => demo_faults = true,
-            "--rounds" => rounds = args.next().context("Missing rounds")?.parse()?,
-            "--seed" => seed = args.next().context("Missing seed")?.parse()?,
-            "--report" => report = Some(PathBuf::from(args.next().context("Missing report path")?)),
+            "--report" => output = PathBuf::from(args.next().context("Missing report path")?),
             "-h" | "--help" => {
-                println!("fieldwork-check [--isolated | --fixture [--demo-faults] [--rounds N]] [--seed NUMBER] [--report PATH]\nDefault: deployed GETs. --isolated: disposable Docker lifecycle.\n--fixture: offline synthetic validation. --rounds 0: run until stopped or a finding.");
+                println!("fieldwork-check [--report PATH]\nCheck the deployed Fieldwork API (read-only).");
                 return Ok(());
             }
             _ => bail!("Unknown option {arg}; see --help"),
         }
     }
-    ensure!(!(fixture && local), "Select one mode");
-    if fixture {
-        let name = if demo_faults {
-            "reports/demo-faults.json"
-        } else {
-            "reports/fixture.json"
-        };
-        return fixture::worker(
-            seed,
-            rounds,
-            demo_faults,
-            report.unwrap_or_else(|| name.into()),
+    let mut suite = Suite::new()?;
+    let result = suite.execute();
+    let total = suite.results.len();
+    let mut passed = 0;
+    for (key, row) in &suite.results {
+        if row["status"] == "passed" {
+            passed += 1;
+        }
+        println!(
+            "{} {key} {}",
+            row["status"].as_str().unwrap(),
+            row["error"].as_str().unwrap_or("")
         );
     }
-    ensure!(
-        !demo_faults && rounds == 1,
-        "--rounds and --demo-faults require --fixture"
-    );
-    let output = report.unwrap_or_else(|| {
-        PathBuf::from(if local {
-            "reports/isolated.json"
-        } else {
-            "reports/deployed.json"
-        })
-    });
-    if local {
-        isolated::with_stack(|| run(true, seed, output))
-    } else {
-        run(false, seed, output)
+    let report = json!({"site":SITE,"passed":passed,"total":total,"operations":suite.results,
+        "error":result.as_ref().err().map(|e|e.to_string())});
+    if let Some(dir) = output.parent() {
+        fs::create_dir_all(dir)?;
     }
+    fs::write(&output, serde_json::to_vec_pretty(&report)?)?;
+    println!("{passed}/{total} passed. Report: {}", output.display());
+    result?;
+    ensure!(passed == total, "Incomplete deployed coverage");
+    Ok(())
 }

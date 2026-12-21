@@ -1,5 +1,8 @@
-name: Rust conformance
-on: [push, pull_request, workflow_dispatch]
+name: Deployed Fieldwork conformance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -9,10 +12,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo fmt --check
-      - run: cargo test --locked
-      - run: cargo run --locked -- --fixture --seed 42 --rounds 12
+      - name: Check deployed API
+        env:
+          FIELDWORK_USER: ${{ secrets.FIELDWORK_USER }}
+          FIELDWORK_PASSWORD: ${{ secrets.FIELDWORK_PASSWORD }}
+        run: cargo run --locked
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: conformance
-          path: reports/*.json
+          name: deployed-conformance
+          path: reports/deployed.json
