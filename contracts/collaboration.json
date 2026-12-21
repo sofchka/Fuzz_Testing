@@ -1,0 +1,355 @@
+{
+  "components": {
+    "schemas": {
+      "CallDirectoryUser": {
+        "additionalProperties": false,
+        "example": {
+          "displayName": "Wally Worker",
+          "online": true,
+          "roles": [
+            "worker"
+          ],
+          "username": "worker"
+        },
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "displayName",
+          "online",
+          "roles",
+          "username"
+        ],
+        "type": "object"
+      },
+      "ExpertPresence": {
+        "additionalProperties": false,
+        "example": {
+          "online": true
+        },
+        "properties": {
+          "online": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "online"
+        ],
+        "type": "object"
+      },
+      "ServiceHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "SessionInfo": {
+        "additionalProperties": false,
+        "example": {
+          "acceptedAt": "2026-01-04T13:01:03Z",
+          "endedAt": "2026-01-04T13:03:44Z",
+          "executionId": "20000000-0000-0000-0000-000000000001",
+          "expertName": "worker2",
+          "id": "50000000-0000-0000-0000-000000000001",
+          "instruction": "Review the lifting assembly together.",
+          "operatorName": "worker",
+          "startedAt": "2026-01-04T13:01:00Z",
+          "state": "ended",
+          "stepIndex": 2,
+          "stepTitle": "Consult the remote expert",
+          "workflowTitle": "Warehouse inspection"
+        },
+        "properties": {
+          "acceptedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "executionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expertName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "operatorName": {
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "stepIndex": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "stepTitle": {
+            "type": "string"
+          },
+          "workflowTitle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "executionId",
+          "expertName",
+          "id",
+          "instruction",
+          "operatorName",
+          "startedAt",
+          "state",
+          "stepIndex",
+          "stepTitle",
+          "workflowTitle"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Warehouse inspection workspace. Sign in through Keycloak and send the access token as a Bearer credential. Step indices start at zero.",
+    "title": "Collaboration Service",
+    "version": "v1"
+  },
+  "openapi": "3.0.1",
+  "paths": {
+    "/api/collaboration/directory": {
+      "get": {
+        "description": "Requires a signed-in Keycloak user.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CallDirectoryUser"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CallDirectoryUser"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CallDirectoryUser"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List enabled users with their live call availability",
+        "tags": [
+          "Calls"
+        ]
+      }
+    },
+    "/api/collaboration/presence": {
+      "get": {
+        "description": "The response is {\"online\":true} while at least one signed-in browser keeps its call connection open.\n\nRequires a signed-in Keycloak user.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpertPresence"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpertPresence"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Check whether any other workspace user is online for calls",
+        "tags": [
+          "Calls"
+        ]
+      }
+    },
+    "/api/collaboration/sessions": {
+      "get": {
+        "description": "Supply the task ID, for example 20000000-0000-0000-0000-000000000001. Participants see their own sessions. Admins and responsible users see all sessions for the task. An accepted call ended by a participant has state ended and both acceptedAt and endedAt.\n\nRequires a signed-in Keycloak user.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "executionId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List call sessions for an execution",
+        "tags": [
+          "Calls"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealth"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealth"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Check database availability",
+        "tags": [
+          "Collaboration"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+name: Rust conformance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check
+      - run: cargo test --locked
+      - run: cargo run --locked -- --fixture --seed 42 --rounds 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conformance
+          path: reports/*.json

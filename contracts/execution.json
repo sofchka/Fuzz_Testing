@@ -1,0 +1,1452 @@
+{
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "additionalProperties": false,
+        "example": {
+          "error": "The scanned asset does not match this step."
+        },
+        "properties": {
+          "error": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "Assignment": {
+        "additionalProperties": false,
+        "example": {
+          "operatorName": "worker",
+          "title": "Morning equipment check",
+          "version": 1,
+          "workflowId": "10000000-0000-0000-0000-000000000001"
+        },
+        "properties": {
+          "operatorName": {
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "nullable": true,
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "workflowId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operatorName",
+          "version",
+          "workflowId"
+        ],
+        "type": "object"
+      },
+      "InspectionTask": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "operatorName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "stepIndex": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TaskStep"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "visited": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "workflowId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "operatorName",
+          "status",
+          "stepIndex",
+          "steps",
+          "title",
+          "version",
+          "workflowId"
+        ],
+        "type": "object"
+      },
+      "Reassignment": {
+        "additionalProperties": false,
+        "properties": {
+          "operatorName": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "taskIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "operatorName",
+          "taskIds"
+        ],
+        "type": "object"
+      },
+      "ScanRequest": {
+        "additionalProperties": false,
+        "example": {
+          "code": "WH:PJ-014",
+          "stepIndex": 0,
+          "taskId": "20000000-0000-0000-0000-000000000001"
+        },
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "stepIndex": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "taskId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "stepIndex",
+          "taskId"
+        ],
+        "type": "object"
+      },
+      "ServiceHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "StepBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "bold": {
+            "type": "boolean"
+          },
+          "color": {
+            "nullable": true,
+            "type": "string"
+          },
+          "italic": {
+            "type": "boolean"
+          },
+          "size": {
+            "format": "int32",
+            "nullable": true,
+            "type": "integer"
+          },
+          "src": {
+            "nullable": true,
+            "type": "string"
+          },
+          "strike": {
+            "type": "boolean"
+          },
+          "target": {
+            "format": "int32",
+            "nullable": true,
+            "type": "integer"
+          },
+          "text": {
+            "nullable": true,
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "underline": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bold",
+          "italic",
+          "strike",
+          "type",
+          "underline"
+        ],
+        "type": "object"
+      },
+      "StepProgress": {
+        "additionalProperties": false,
+        "example": {
+          "status": "in_progress",
+          "stepIndex": 1,
+          "taskId": "20000000-0000-0000-0000-000000000001"
+        },
+        "properties": {
+          "status": {
+            "enum": [
+              "in_progress",
+              "completed"
+            ],
+            "minLength": 1,
+            "type": "string"
+          },
+          "stepIndex": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "taskId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "stepIndex",
+          "taskId"
+        ],
+        "type": "object"
+      },
+      "StepRequest": {
+        "additionalProperties": false,
+        "example": {
+          "stepIndex": 1,
+          "taskId": "20000000-0000-0000-0000-000000000001"
+        },
+        "properties": {
+          "choice": {
+            "format": "int32",
+            "nullable": true,
+            "type": "integer"
+          },
+          "stepIndex": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "taskId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stepIndex",
+          "taskId"
+        ],
+        "type": "object"
+      },
+      "TaskSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "taskIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "taskIds"
+        ],
+        "type": "object"
+      },
+      "TaskStep": {
+        "additionalProperties": false,
+        "properties": {
+          "assetId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/StepBlock"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sceneAssetId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "instruction",
+          "kind",
+          "title"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Warehouse inspection workspace. Sign in through Keycloak and send the access token as a Bearer credential. Step indices start at zero.",
+    "title": "Execution Service",
+    "version": "v1"
+  },
+  "openapi": "3.0.1",
+  "paths": {
+    "/api/execution/cancel": {
+      "post": {
+        "description": "Required role: worker or admin.",
+        "operationId": "CancelOwnTask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel your assignment at the specified step",
+        "tags": [
+          "Execution"
+        ]
+      }
+    },
+    "/api/execution/complete-step": {
+      "post": {
+        "description": "A call step requires an answered call that a participant has ended. For buttons, send choice as the zero-based button index. The response gives the destination step index, equal to the step count on completion.\n\nRequired role: worker or admin.",
+        "operationId": "CompleteStep",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "inspectModel": {
+                  "summary": "Complete the model inspection at step 1",
+                  "value": {
+                    "stepIndex": 1,
+                    "taskId": "20000000-0000-0000-0000-000000000001"
+                  }
+                }
+              },
+              "schema": {
+                "additionalProperties": false,
+                "example": {
+                  "stepIndex": 1,
+                  "taskId": "20000000-0000-0000-0000-000000000001"
+                },
+                "properties": {
+                  "choice": {
+                    "format": "int32",
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "stepIndex": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "taskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stepIndex",
+                  "taskId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "advanced": {
+                    "summary": "Task advanced to the next step",
+                    "value": {
+                      "status": "in_progress",
+                      "stepIndex": 2,
+                      "taskId": "20000000-0000-0000-0000-000000000001"
+                    }
+                  }
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "status": "in_progress",
+                    "stepIndex": 1,
+                    "taskId": "20000000-0000-0000-0000-000000000001"
+                  },
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "in_progress",
+                        "completed"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "stepIndex": {
+                      "format": "int32",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "taskId": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "stepIndex",
+                    "taskId"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "Provide a task ID and current step index."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "Task was not found."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "This step is no longer active. Refresh the task."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "Answer and end an expert call for this step before continuing."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "Collaboration service is unavailable. Retry this request."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Complete the active non-scan step",
+        "tags": [
+          "Execution"
+        ]
+      }
+    },
+    "/api/execution/pause": {
+      "post": {
+        "description": "Required role: worker or admin.",
+        "operationId": "PauseOwnTask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pause your assignment at the specified step",
+        "tags": [
+          "Execution"
+        ]
+      }
+    },
+    "/api/execution/previous": {
+      "post": {
+        "description": "Required role: worker or admin.",
+        "operationId": "PreviousOwnTask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Return to the preceding step of your active assignment",
+        "tags": [
+          "Execution"
+        ]
+      }
+    },
+    "/api/execution/resume": {
+      "post": {
+        "description": "Required role: worker or admin.",
+        "operationId": "ResumeOwnTask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resume your assignment at the specified step",
+        "tags": [
+          "Execution"
+        ]
+      }
+    },
+    "/api/execution/validate-qr": {
+      "post": {
+        "description": "Send the printed asset code and the zero-based current step index. A different asset returns 422 and leaves progress unchanged.\n\nRequired role: worker or admin.",
+        "operationId": "ValidateQr",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "correctPalletJack": {
+                  "summary": "Correct asset at step 0",
+                  "value": {
+                    "code": "WH:PJ-014",
+                    "stepIndex": 0,
+                    "taskId": "20000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "wrongStorageRack": {
+                  "summary": "Different asset linked to a later step (422)",
+                  "value": {
+                    "code": "WH:RACK-002",
+                    "stepIndex": 0,
+                    "taskId": "20000000-0000-0000-0000-000000000001"
+                  }
+                }
+              },
+              "schema": {
+                "additionalProperties": false,
+                "example": {
+                  "code": "WH:PJ-014",
+                  "stepIndex": 0,
+                  "taskId": "20000000-0000-0000-0000-000000000001"
+                },
+                "properties": {
+                  "code": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "stepIndex": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "taskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "stepIndex",
+                  "taskId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "advanced": {
+                    "summary": "Task advanced to the next step",
+                    "value": {
+                      "status": "in_progress",
+                      "stepIndex": 1,
+                      "taskId": "20000000-0000-0000-0000-000000000001"
+                    }
+                  }
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "status": "in_progress",
+                    "stepIndex": 1,
+                    "taskId": "20000000-0000-0000-0000-000000000001"
+                  },
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "in_progress",
+                        "completed"
+                      ],
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "stepIndex": {
+                      "format": "int32",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "taskId": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "stepIndex",
+                    "taskId"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "Provide a task ID, current step index, and QR code."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "Task was not found."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "This step is no longer active. Refresh the task."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "The scanned asset does not match this step."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": "Asset service is unavailable. Retry this request."
+                },
+                "schema": {
+                  "additionalProperties": false,
+                  "example": {
+                    "error": "The scanned asset does not match this step."
+                  },
+                  "properties": {
+                    "error": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify the active scan step’s bound asset and advance one step",
+        "tags": [
+          "Execution"
+        ]
+      }
+    },
+    "/api/tasks": {
+      "get": {
+        "description": "Requires a signed-in Keycloak user.",
+        "operationId": "ListTasks",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InspectionTask"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List task snapshots with their current progress",
+        "tags": [
+          "Tasks"
+        ]
+      },
+      "post": {
+        "description": "Required role: responsible or admin.",
+        "operationId": "AssignTask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Assignment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionTask"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a task for a worker using a published workflow version and an optional task name",
+        "tags": [
+          "Tasks"
+        ]
+      }
+    },
+    "/api/tasks/cancel": {
+      "post": {
+        "description": "Required role: responsible or admin.",
+        "operationId": "CancelTasks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel selected open tasks while retaining progress and history",
+        "tags": [
+          "Tasks"
+        ]
+      }
+    },
+    "/api/tasks/delete": {
+      "post": {
+        "description": "Required role: responsible or admin.",
+        "operationId": "DeleteTasks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete selected tasks only if every task is assigned, in progress or paused",
+        "tags": [
+          "Tasks"
+        ]
+      }
+    },
+    "/api/tasks/reassign": {
+      "post": {
+        "description": "Required role: responsible or admin.",
+        "operationId": "ReassignTasks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reassignment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move selected open tasks to another worker while retaining progress",
+        "tags": [
+          "Tasks"
+        ]
+      }
+    },
+    "/api/tasks/{id}": {
+      "get": {
+        "description": "Requires a signed-in Keycloak user.",
+        "operationId": "GetTask",
+        "parameters": [
+          {
+            "example": "20000000-0000-0000-0000-000000000001",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionTask"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read an assigned task and its pinned steps",
+        "tags": [
+          "Tasks"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealth"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealth"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Check database availability",
+        "tags": [
+          "Execution"
+        ]
+      }
+    }
+  }
+}

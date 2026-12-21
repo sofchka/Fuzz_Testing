@@ -1,0 +1,483 @@
+{
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "ServiceHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "StepMedia": {
+        "additionalProperties": false,
+        "properties": {
+          "src": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "type"
+        ],
+        "type": "object"
+      },
+      "WarehouseAsset": {
+        "additionalProperties": false,
+        "example": {
+          "code": "WH:PJ-014",
+          "id": "30000000-0000-0000-0000-000000000001",
+          "modelUrl": "/api/assets/media/pallet-jack.glb",
+          "name": "Pallet jack PJ-014",
+          "qrUrl": "/api/assets/media/pallet-jack-qr.png",
+          "videoUrl": ""
+        },
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "modelUrl": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "qrUrl": {
+            "type": "string"
+          },
+          "videoUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "id",
+          "modelUrl",
+          "name",
+          "qrUrl",
+          "videoUrl"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Warehouse inspection workspace. Sign in through Keycloak and send the access token as a Bearer credential. Step indices start at zero.",
+    "title": "Asset Service",
+    "version": "v1"
+  },
+  "openapi": "3.0.1",
+  "paths": {
+    "/api/assets": {
+      "get": {
+        "description": "Requires a signed-in Keycloak user.",
+        "operationId": "ListAssets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WarehouseAsset"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List warehouse assets and their media",
+        "tags": [
+          "Assets"
+        ]
+      },
+      "post": {
+        "description": "Send multipart/form-data with name and at least one file: model (.glb), image (png, jpg, webp or svg) or video (mp4 or webm). The optional code is a unique printed identifier for QR scanning.\n\nRequired role: creator.",
+        "operationId": "CreateAsset",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseAsset"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register an asset with an optional 3D model, image and video",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
+    "/api/assets/attachments": {
+      "post": {
+        "description": "Required role: creator.",
+        "operationId": "UploadStepMedia",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepMedia"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload a workflow image or audio clip in the file field",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
+    "/api/assets/media/{file}": {
+      "get": {
+        "operationId": "ReadAssetMedia",
+        "parameters": [
+          {
+            "example": "pallet-jack-qr.png",
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Download an asset or workflow attachment",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
+    "/api/assets/resolve": {
+      "get": {
+        "description": "The seeded pallet jack code is WH:PJ-014. The rack code is WH:RACK-002.\n\nRequires a signed-in Keycloak user.",
+        "operationId": "ResolveAssetCode",
+        "parameters": [
+          {
+            "example": "WH:PJ-014",
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseAsset"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resolve the exact payload printed on an asset QR label",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
+    "/api/assets/{id}": {
+      "delete": {
+        "description": "Required role: creator.",
+        "operationId": "DeleteAsset",
+        "parameters": [
+          {
+            "example": "30000000-0000-0000-0000-000000000001",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove an asset from the register while retaining its ID, QR code and media for existing workflows",
+        "tags": [
+          "Assets"
+        ]
+      },
+      "get": {
+        "description": "Requires a signed-in Keycloak user.",
+        "operationId": "GetAsset",
+        "parameters": [
+          {
+            "example": "30000000-0000-0000-0000-000000000001",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseAsset"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get an asset by its immutable ID",
+        "tags": [
+          "Assets"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealth"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealth"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Check database availability",
+        "tags": [
+          "Asset"
+        ]
+      }
+    }
+  }
+}

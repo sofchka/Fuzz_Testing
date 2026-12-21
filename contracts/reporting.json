@@ -1,0 +1,145 @@
+{
+  "components": {
+    "schemas": {
+      "Dashboard": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "completed": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskStatusRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "assigned",
+          "completed",
+          "tasks"
+        ],
+        "type": "object"
+      },
+      "ServiceHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "TaskStatusRow": {
+        "additionalProperties": false,
+        "properties": {
+          "operatorName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "taskId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operatorName",
+          "status",
+          "taskId",
+          "title"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "bearerFormat": "JWT",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Warehouse inspection workspace. Sign in through Keycloak and send the access token as a Bearer credential. Step indices start at zero.",
+    "title": "Reporting Service",
+    "version": "v1"
+  },
+  "openapi": "3.0.1",
+  "paths": {
+    "/api/reporting/dashboard": {
+      "get": {
+        "description": "Assigned counts open assignments. Each completed task contributes one to completed. Poll to observe newly consumed events.\n\nRequires a signed-in Keycloak user.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Account lacks permission"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the Kafka-backed warehouse task projection",
+        "tags": [
+          "Reporting"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealth"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceHealth"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Check database availability",
+        "tags": [
+          "Reporting"
+        ]
+      }
+    }
+  }
+}

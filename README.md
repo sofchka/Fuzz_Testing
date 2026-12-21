@@ -1,105 +1,125 @@
-# UFAR S5 · Project 30 — Fieldwork API testing
+# Project 30 · API Schema Conformance Tester
 
-**Fieldwork** is a warehouse inspection application. A supervisor publishes instructions and assigns a task. A worker scans the assigned equipment, inspects a 3D model and records progress. The **Rust tester** checks two independent questions. Does the API return data in the documented format? Does the warehouse task actually advance when it should?
+`fieldwork-check` is a Rust CLI. It embeds six Fieldwork OpenAPI 3.0 documents
+from ProjectS5 `7fa3cbf` and a separate synthetic parcel contract. The three
+modes below have different coverage. Only the in-memory fixture receives
+mutations. Fieldwork runs check normal REST behavior.
 
 ## Quick start
 
-Run all commands from the outer folder containing this README and `ProjectS5-main/`. Start Docker with Compose v2.24 or later. Have Bash, Python 3.9+ and a browser available. The first build downloads images and packages. Docker supplies Rust and curl. No local `.env` file or existing Keycloak database is required.
+With Rust and Cargo installed, run the offline checks from a fresh checkout:
 
-With loopback ports 8081 and 5101–5103 free, run the demo and open its report on macOS.
-
-```bash
-bash scripts/project30.sh demo
-open ProjectS5-main/reports/project30/index.html
+```sh
+git clone https://github.com/sofchka/Fuzz_Testing.git
+cd Fuzz_Testing
+cargo test --locked
+cargo run --locked -- --fixture --seed 42 --rounds 12
 ```
 
-On other systems, open [index.html](ProjectS5-main/reports/project30/index.html) directly in a browser. The page works offline. The demo starts Execution and its dependencies, runs four configurations, restores both defect flags to false and leaves the services running for replay. The default Compose project is `project30`. The [application README](ProjectS5-main/README.md) explains how to launch the complete interactive warehouse UI separately.
+The last command runs 264 cases without Docker or Fieldwork credentials.
+Look for `{"matched": 264}` in the final line and `reports/fixture.json`
+for the summary. To choose a different target, use the table below.
 
-### Alongside an existing stack
-
-Choose a new project name **and** four unused ports. A project name isolates volumes and containers, while the port settings avoid host conflicts. In a new Bash terminal run the following instead of the default quick start. Keep that terminal for all subsequent commands.
-
-```bash
-export COMPOSE_PROJECT_NAME="s5-$(date +%s)-$$"
-export KEYCLOAK_PORT=28081 KEYCLOAK_PUBLIC_URL=http://localhost:28081
-export WORKFLOW_PORT=25101 EXECUTION_PORT=25102 ASSET_PORT=25103
-bash scripts/project30.sh demo
-open ProjectS5-main/reports/project30/index.html
-```
-
-If changing the Keycloak port, also update its public URL. The demo creates assignments and temporarily reconfigures Execution. Use a dedicated local project for it. To remove **only the newly named demo containers and network** while retaining the volumes, run this in the same terminal after replay.
-
-```bash
-docker compose -p "${COMPOSE_PROJECT_NAME:?Set the isolated project name first}" -f ProjectS5-main/compose.yaml down
-```
-
-## How the checks work
-
-1. **Docker Compose** builds the tester and starts the local services. Fieldwork uses a browser frontend, .NET APIs, PostgreSQL for stored state and Kafka for events. Workflow provides the published inspection and Asset identifies the equipment. Execution owns task progress.
-2. **Keycloak** imports the supplied realm on first startup. The tester obtains access tokens for a responsible user who creates assignments and a worker who performs the steps.
-3. **OpenAPI** describes the HTTP operations and JSON formats. The warehouse tester reads Execution’s live document and runs the four fixed [warehouse scenarios](ProjectS5-main/tests/contracts/scenarios.json). Each case gets a fresh assignment. For model completion it first scans the correct pallet jack.
-4. **Rust** checks the response status and schema, then calls `GET /api/tasks/{id}` to compare saved progress with the scenario. A separate Rust executable starts a loopback fulfillment fixture and generates boundary cases and seeded samples from the [bundled order and quote contract](ProjectS5-main/schema-check/openapi.json).
-5. **The offline dashboard** displays the recorded warehouse JSON and the results of the independent [expectation checks](ProjectS5-main/scripts/check-report.py). A matched row means that the observed outcomes, including any deliberate defects, agree with the configuration.
-
-## Inputs, commands and evidence
-
-The table uses **F** for `ProjectS5-main/reports/fuzz/` and **W** for `ProjectS5-main/reports/project30/`. Only the fulfillment fixture generates inputs from a seed. All warehouse runs use the same named scenarios and fresh task IDs.
-
-| Check and exact command | Prerequisites and inputs | Terminal and exit code | Reports |
+| Mode | Command | Scope | Report |
 | --- | --- | --- | --- |
-| Seeded fulfillment pair · `bash fuzz-test.sh 42 12` | Bash and Docker Compose. Seed 42, 12 extra samples per operation plus deterministic boundaries. No Fieldwork stack required. | Prints each mode’s counts, failures, categories and replay commands. Clean Rust exits 0, buggy Rust exits 1. The wrapper exits 0 for that pair and 2 for unexpected outcomes. | F · `clean-seed-42-samples-12.json` and `buggy-seed-42-samples-12.json` |
-| Clean warehouse · `bash scripts/project30.sh clean` | Running demo dependencies in the selected project, Python and Compose. Four fixed scenarios, both flags off. | Prints counts, elapsed time and verified path. Expected 4 passed, 0 failed, exit 0. | W · `clean.json` |
-| Four-mode demo · `bash scripts/project30.sh demo` | Quick-start prerequisites. Runs the fixed cases with neither defect, each separately and both together. | Prints each Rust result, findings, replay commands and dashboard path. Overall exit 0 when all expectations match, 2 on incomplete or unexpected evidence. | W · `clean.json`, `wrong-asset.json`, `string-index.json`, `buggy.json`, `index.html` |
-| Warehouse replay · `bash scripts/project30.sh replay buggy complete-model-inspection` | Running demo dependencies, Python and Compose. Both defects enabled, one model case on a new task. | Prints `response_schema`, expected integer and actual `"2"`. Intentional exit 1. | W · `replay-buggy-complete-model-inspection.json` |
+| Offline | `cargo run --locked -- --fixture` | 22 synthetic cases per round | `reports/fixture.json` |
+| Deployed | `cargo run --locked` | 15 REST reads and gateway health | `reports/deployed.json` |
+| Isolated | `cargo run --locked -- --isolated` | All 36 REST operations and gateway health in disposable Docker containers | `reports/isolated.json` |
 
-A single Rust run exits **0** for no findings, **1** for findings and **2** for setup or execution errors. The warehouse wrapper also returns 2 when report assertions fail. A successful matrix exits **0** even though three individual Rust runs exit 1. Repeating a command replaces its reports. A single clean run replaces `clean.json` without rebuilding the HTML. Rerun the demo for a synchronized set.
+The deployed checks are a subset of the isolated checks. Only the isolated
+run creates, updates and deletes Fieldwork records. See the [CI runs](https://github.com/sofchka/Fuzz_Testing/actions/workflows/conformance.yml)
+for test logs and downloadable reports.
 
-### Defense walkthrough
+## Build
 
-Open the dashboard and compare the four rows. Filter to **buggy** and **Failed**. Expand the rack scan to see an incorrect state transition. Expand model completion to see a response type error with correct saved progress. Replay that case, then check the 16 distinct matrix assignments, the new replay task, the repeated finding and both restored flags.
+Use a current stable Rust toolchain with Cargo. On Linux, install OpenSSL
+development headers and pkg-config.
 
-```bash
-replay_exit=0
-bash scripts/project30.sh replay buggy complete-model-inspection || replay_exit=$?
-test "$replay_exit" -eq 1 && python3 ProjectS5-main/scripts/verify-demo.py
+```sh
+cargo build --locked --release
+cargo test --locked
+./target/release/fieldwork-check --help
 ```
 
-For the automated offline dashboard test, use Node 22 and npm. With Google Chrome installed, run the following after the demo.
+The binary contains its schemas. You can copy it without the source files.
+Reports default to `reports/` in the working directory. Override the JSON path
+with `--report PATH`. Failed checks, missing required coverage and setup errors
+return a nonzero exit status.
 
-```bash
-(cd ProjectS5-main/tests/browser && npm ci --no-audit --no-fund)
-BROWSER_CHANNEL=chrome node --test ProjectS5-main/tests/browser/project30.test.js
+## Offline mutation exercise
+
+```sh
+bash fuzz-test.sh --seed 42 --rounds 12
+cargo run --locked -- --fixture --seed 42 --rounds 0
+cargo run --locked -- --fixture --seed 42 --demo-faults
 ```
 
-## Folder layout
+The first command runs 12 rounds of 22 cases. The second runs continuously,
+one round per second until a finding or Ctrl+C. Each round increments the seed.
+Replay a round with `--fixture --seed NUMBER`. The third command deliberately
+enables two fixture defects and should exit 1.
 
-```text
-S5/
-├── README.md                         Examiner handoff
-├── .gitignore                        Local files and caches
-├── .github/workflows/warehouse.yml    Active warehouse and Project 30 CI jobs
-├── scripts/project30.sh              Root launcher for demo, clean, buggy, matrix and replay
-├── fuzz-test.sh                      Runs both seeded fulfillment modes and saves JSON
-└── ProjectS5-main/                   Fieldwork application and tester
+`src/fixture.rs` resolves the request model in `fixtures/parcel.json`, varies
+the example one field at a time and compares an independent Rust handler with
+the schema validator. Cases include omissions, nulls, incorrect types, extra
+properties, length and numeric bounds, and seeded valid samples. The worker
+counts matches, unexpected acceptance or rejection and caught handler panics.
+`fixture.json` and `demo-faults.json` record totals and individual findings.
+The demo uses an intentional panic and an extra-property mismatch. It does
+not detect crashes in remote processes or assess the security of Fieldwork.
+
+## Deployed Fieldwork: read-only
+
+```sh
+bash project30.sh
 ```
 
-Keep the nested directory together with the root launcher. It contains the Compose files and `.env.example`, frontend, services, infrastructure, contracts, Rust crate, scenario fixtures, verification scripts and [technical guide](ProjectS5-main/docs/PROJECT_GUIDE.md). Generated reports are local outputs. The [root workflow](.github/workflows/warehouse.yml) starts the demo from the outer root and uploads the HTML and warehouse JSON from the nested report directory.
+This runs `cargo run --locked --` and prompts for a Fieldwork test account
+with access to all five workspaces. Alternatively supply `FIELDWORK_USER`
+and `FIELDWORK_PASSWORD` via a secret store. Do not commit credentials.
+The CLI checks the [deployed frontend](https://fieldwork-warehouse-inspection-workspace-q7m2x9k4.vercel.app)
+configuration against pinned HTTPS origins before using the Keycloak direct
+grant. After a tunnel change, verify the new origins with the operator before
+setting `FIELDWORK_SITE`, `FIELDWORK_API` or `FIELDWORK_AUTH`.
 
-## Final verdict
+`deployed.json` covers the gateway health check and 15 REST GET operations.
+It needs an existing task, published workflow, coded asset and seeded QR image.
+Writes are marked skipped. There is no live mutation or write option.
 
-**The local submission checks passed.** The demo exited 0. Four fixed scenarios ran in each of four configurations on 16 distinct assignments. Two deliberate defects produced four findings because each defect also appeared in the combined run.
+## Disposable Fieldwork lifecycle
 
-| Configuration | Passed | Failed | Findings | Rust exit |
-| --- | ---: | ---: | --- | ---: |
-| Clean | 4 | 0 | None | 0 |
-| Wrong asset | 3 | 1 | `scenario` | 1 |
-| String index | 3 | 1 | `response_schema` | 1 |
-| Both defects | 2 | 2 | `scenario` and `response_schema` | 1 |
+```sh
+S5_DIR=../S5 cargo run --locked -- --isolated
+```
 
-The rack QR should have returned HTTP 422 and left the task at step 0. The wrong-asset defect returned HTTP 200 and saved step 1. The string-index defect returned `"stepIndex": "2"` instead of `"stepIndex": 2` with HTTP 200 and saved step 2. Replay reproduced the schema error on a seventeenth task and exited 1. Both flags returned to false. A separate clean run passed all four cases.
+Requires Docker Compose, the trusted ProjectS5 checkout, its locally built
+`fieldwork-*` images and dependency images, and free loopback ports 18080
+and 18081. Build images in the S5 checkout with `docker compose build`.
+The Rust CLI resolves Compose configuration, starts a unique project with fresh
+volumes and runs the normal lifecycle with seeded local credentials. It
+removes the disposable project and volumes on success or a returned error.
+An abrupt process termination may require manual Docker cleanup.
 
-- All nine Rust tests passed. With seed 42 and 12 samples per operation, the clean fixture passed 83/83 and the buggy fixture passed 77/83. The paired command exited 0.
-- Offline Chrome verified the matrix, filters, keyboard expansion, comparison and layout at 1280 and 360 pixels. The workflow paths resolved to the HTML and five warehouse JSON files.
-- TypeScript, six contract comparisons, six OpenAPI tests, both 14-test browser runs and duplicate Kafka delivery passed locally. The first concurrent startup exhausted Docker memory and stopped the second Keycloak container. Running the two stacks sequentially resolved it.
-- The checks ran in disposable copies. Before-and-after inventories of the protected application matched across 1,552 file hashes, 240 directory entries and five symlink targets, including the pre-existing reports. The repository’s existing reports were left untouched. Run the demo to generate current evidence.
-- Hosted GitHub Actions and artifact delivery remain unverified. The local browser checks used Chrome on macOS.
+`isolated.json` covers 36 method/path pairs plus gateway health:
+
+| Service | Operations | Checks |
+| --- | ---: | --- |
+| Workflow | 7 | Draft, edit, publish, version lookup, list, detail, delete |
+| Execution | 12 | Assignment, reassignment, navigation, QR, pause/resume, cancellation, deletion |
+| Assets | 7 | Registration, attachment, media bytes, lookup, resolve, list, delete |
+| Identity | 6 | Directory, user list, create, edit, password reset, delete |
+| Collaboration | 3 | Directory, presence, session history |
+| Reporting | 1 | Dashboard |
+
+Checks include documented success codes, JSON request and response schemas,
+OpenAPI nullable fields, selected step transitions and PNG round trips.
+The gateway has a single health route. Per-container health routes, SignalR,
+WebRTC and exhaustive error responses are outside the count.
+
+## CI
+
+`.github/workflows/conformance.yml` runs formatting, Rust tests, embedded
+OpenAPI example validation and the offline seeded exercise on pushes, pull
+requests and manual runs. It uploads JSON reports as artifacts. CI needs
+no deployed credentials. Run the Docker lifecycle separately on a machine
+with the S5 checkout and images.
