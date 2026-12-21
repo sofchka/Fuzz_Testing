@@ -12,13 +12,16 @@ development headers.
 ```sh
 git clone https://github.com/sofchka/Fuzz_Testing.git
 cd Fuzz_Testing
+cp .env.example .env
+# Set FIELDWORK_USER and FIELDWORK_PASSWORD in .env to an account
+# that can read all five workspaces.
 cargo run --locked
 ```
 
-Enter a Fieldwork account with access to all five workspaces when prompted.
-For unattended runs, provide `FIELDWORK_USER` and `FIELDWORK_PASSWORD` through
-a secret store. Both `bash project30.sh` and `bash fuzz-test.sh` run this same
-deployed check.
+The CLI never prompts. It loads `FIELDWORK_USER` and `FIELDWORK_PASSWORD` from
+the environment, falling back to `.env` in the repository root (ignored by
+git). Both `bash project30.sh` and `bash fuzz-test.sh` run this same deployed
+check. Missing credentials stop the run before any request is sent.
 
 ## Coverage and reports
 
@@ -51,6 +54,8 @@ deployment operator before setting `FIELDWORK_API` or `FIELDWORK_AUTH`.
 
 ## GitHub Actions
 
-Set repository secrets `FIELDWORK_USER` and `FIELDWORK_PASSWORD` for an
-authorized test account. The workflow runs on pushes to `main` and manual
-dispatch. Download `deployed-conformance` from the workflow run for the report.
+The workflow reads `FIELDWORK_USER` and `FIELDWORK_PASSWORD` from the
+repository secrets of the same name. Both are configured on `sofchka/Fuzz_Testing`;
+update them in **Settings → Secrets and variables → Actions** when the test
+account changes. The workflow runs on pushes to `main` and manual dispatch.
+Download `deployed-conformance` from the workflow run for the report.

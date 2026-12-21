@@ -1,13 +1,7 @@
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use reqwest::{blocking::Client, redirect::Policy, Url};
 use serde_json::{json, Value};
-use std::{
-    collections::BTreeMap,
-    env, fs,
-    io::{self, IsTerminal},
-    path::PathBuf,
-    time::Duration,
-};
+use std::{collections::BTreeMap, env, fs, path::PathBuf, time::Duration};
 
 const SITE: &str = "https://fieldwork-warehouse-inspection-workspace-q7m2x9k4.vercel.app";
 const API: &str = "https://printable-gardens-supervision-floors.trycloudflare.com";
@@ -45,18 +39,11 @@ fn login(http: &Client) -> Result<(String, String)> {
             && config["keycloakClientId"] == "fieldwork-web",
         "Deployment changed: verify API and Keycloak origins before updating pins"
     );
-    let mut user = env::var("FIELDWORK_USER").unwrap_or_default();
-    if user.is_empty() && io::stdin().is_terminal() {
-        eprintln!("Fieldwork username:");
-        io::stdin().read_line(&mut user)?;
-    }
-    let mut password = env::var("FIELDWORK_PASSWORD").unwrap_or_default();
-    if password.is_empty() && io::stdin().is_terminal() {
-        password = rpassword::prompt_password("Fieldwork password: ")?;
-    }
+    let user = env::var("FIELDWORK_USER").unwrap_or_default();
+    let password = env::var("FIELDWORK_PASSWORD").unwrap_or_default();
     ensure!(
         !user.trim().is_empty() && !password.is_empty(),
-        "Set FIELDWORK_USER and FIELDWORK_PASSWORD"
+        "Missing FIELDWORK_USER or FIELDWORK_PASSWORD. Copy .env.example to .env and fill it in."
     );
     let login: Value = http
         .post(format!(
@@ -304,6 +291,11 @@ impl Suite {
 }
 
 fn main() -> Result<()> {
+    // Credentials come from the environment; a local .env file is loaded when present.
+    let env_file = dotenvy::dotenv();
+    if let Ok(path) = &env_file {
+        eprintln!("Using {}", path.display());
+    }
     let mut args = env::args().skip(1);
     let mut output = PathBuf::from("reports/deployed.json");
     while let Some(arg) = args.next() {
