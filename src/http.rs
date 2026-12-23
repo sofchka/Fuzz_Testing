@@ -2,6 +2,8 @@ use crate::contracts::{validate_json, Contracts};
 use anyhow::{anyhow, ensure, Context, Result};
 use reqwest::{blocking::Client, header::HeaderMap, Method};
 use serde_json::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 pub enum Payload {
     Empty,
@@ -38,6 +40,9 @@ pub struct Api {
     pub token: String,
     pub username: String,
     pub contracts: Contracts,
+    requests: AtomicU64,
+    failed_requests: AtomicU64,
+    request_nanos: AtomicU64,
 }
 
 impl Api {
@@ -56,6 +61,9 @@ impl Api {
             token: String::new(),
             username,
             contracts: Contracts::load()?,
+            requests: AtomicU64::new(0),
+            failed_requests: AtomicU64::new(0),
+            request_nanos: AtomicU64::new(0),
         })
     }
 
@@ -85,15 +93,42 @@ impl Api {
                 }
             }
         }
-        let response = req.send().map_err(|e| anyhow!("{}", e.without_url()))?;
-        let status = response.status().as_u16();
-        let headers = response.headers().clone();
-        let bytes = response.bytes()?.to_vec();
-        Ok(Resp {
-            status,
-            headers,
-            bytes,
-        })
+        let started = Instant::now();
+        self.requests.fetch_add(1, Ordering::Relaxed);
+        let outcome = (|| {
+            let response = req.send().map_err(|e| anyhow!("{}", e.without_url()))?;
+            let status = response.status().as_u16();
+            let headers = response.headers().clone();
+            let bytes = response.bytes()?.to_vec();
+            Ok(Resp {
+                status,
+                headers,
+                bytes,
+            })
+        })();
+        let elapsed = started.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+        self.request_nanos.fetch_add(elapsed, Ordering::Relaxed);
+        if outcome.is_err() {
+            self.failed_requests.fetch_add(1, Ordering::Relaxed);
+        }
+        outcome
+    }
+
+    pub fn request_count(&self) -> u64 {
+        self.requests.load(Ordering::Relaxed)
+    }
+
+    pub fn failed_request_count(&self) -> u64 {
+        self.failed_requests.load(Ordering::Relaxed)
+    }
+
+    pub fn request_total_ms(&self) -> f64 {
+        self.request_nanos.load(Ordering::Relaxed) as f64 / 1_000_000.0
+    }
+
+    pub fn mean_request_ms(&self) -> Option<f64> {
+        let count = self.request_count();
+        (count > 0).then(|| self.request_total_ms() / count as f64)
     }
 
     pub fn api_url(&self, path: &str) -> String {

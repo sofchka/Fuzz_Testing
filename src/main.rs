@@ -242,6 +242,10 @@ fn read_request(api: &Api, path: &str, params: &[(&str, &str)]) -> Result<Value>
     )
 }
 
+fn round_ms(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
+}
+
 fn main() -> Result<()> {
     // Credentials come from the environment; a local .env file is loaded when present.
     let env_file = dotenvy::dotenv();
@@ -307,6 +311,12 @@ fn main() -> Result<()> {
         "mode": if write { "write" } else { "read-only" },
         "passed": passed,
         "total": total,
+        "requests": {
+            "total": suite.api.request_count(),
+            "failed": suite.api.failed_request_count(),
+            "total_ms": round_ms(suite.api.request_total_ms()),
+            "mean_ms": suite.api.mean_request_ms().map(round_ms),
+        },
         "operations": suite.results,
         "error": result.as_ref().err().map(|e| e.to_string())
     });

@@ -24,6 +24,12 @@ to `.env` in the repository root (ignored by git). Both `bash project30.sh` and
 `bash fuzz-test.sh` run the same deployed check and pass flags through. Missing
 credentials stop the run before any request is sent.
 
+To run the CLI through the regression reporter, use `python3 reporter.py`
+(add `--write` to opt into the write lifecycle). It executes the same check,
+then compares the run with the previous run of the same mode and produces a
+regression plus request-forecast report. See [Regression reporter and request
+forecast](#regression-reporter-and-request-forecast).
+
 ## Default read-only coverage
 
 The default run makes 163 checks and never creates, edits or deletes Fieldwork
@@ -89,6 +95,67 @@ and two cancelled tasks, titled `Conformance ...`), soft-deleted rows remain in
 the database, uploaded attachment media (no delete endpoint) stays in
 `step_media`, and outbox/audit events are appended. Run `--write` only against
 a demo/test deployment.
+
+## Regression reporter and request forecast
+
+`reporter.py` wraps the Rust CLI without changing its checks:
+
+```sh
+python3 reporter.py                  # run the default read-only suite
+python3 reporter.py --write          # include the write lifecycle
+python3 reporter.py --from-report reports/deployed.json --no-record
+```
+
+Each invocation:
+
+1. Runs `project30.sh` with `--report reports/deployed.json` (or
+   `reports/deployed-write.json` with `--write`) unless `--from-report PATH`
+   supplies an existing raw CLI report. The CLI output is captured and its exit
+   code is preserved in the report.
+2. Compares the current result with the previous run of the same mode from
+   `reports/history.jsonl` (or an explicit `--baseline PATH`). A regression is
+   any check that moves to a worse state (`passed` to `failed`/`skipped`,
+   `skipped` to `failed`), a check removed since the baseline, or a run-level
+   error that appeared. Fixed checks, new checks, existing failures and deltas
+   are listed separately.
+3. Appends the run to the history (disable with `--no-record`) and fits a
+   least-squares linear trend over the last `--window` runs (default 10) for
+   three series: total HTTP requests per run, mean request latency and
+   wall-clock run duration. It reports both the historical mean and the
+   predicted value for the next run. With fewer than two samples in a series
+   the prediction falls back to the historical mean.
+4. Writes a machine-readable JSON report and a human-readable Markdown report,
+   plus a concise console summary.
+
+Run `python3 reporter.py --mock` to preview the dashboard at
+`reports/demo/report.html` with synthetic data. This leaves live history untouched.
+
+Default outputs:
+
+| Path | Contents |
+| --- | --- |
+| `reports/deployed.json` / `reports/deployed-write.json` | Raw CLI report (now includes `requests.total`, `requests.failed`, `requests.total_ms`, `requests.mean_ms`) |
+| `reports/regression.json` / `reports/regression-write.json` | Regression and forecast report (JSON) |
+| `reports/regression.md` / `reports/regression-write.md` | Same report for people (Markdown) |
+| `reports/regression.html` / `reports/regression-write.html` | HTML dashboard |
+| `reports/history.jsonl` | One compact line per recorded run, including per-operation statuses |
+
+Useful options:
+
+- `--output PATH`, `--markdown PATH`, `--no-markdown`, `--history PATH`
+- `--baseline PATH` to compare against a specific raw report or history entry
+- `--window N` to change how many recent runs feed the forecast
+- `--timeout SECONDS` to bound the CLI invocation (default 900)
+- `--raw-report PATH` to choose the raw CLI report path while still running it
+
+Exit status is zero only when the current run passed, was complete and has no
+detected regression. The reporter exits non-zero for failed/skipped checks, a
+regression, or a missing/invalid current report; it still writes its reports
+whenever possible. Older raw reports without `requests` telemetry can still be
+compared with `--from-report`, but they cannot contribute to the request-volume
+or request-latency forecast. When run from CI, persist `reports/history.jsonl`
+between runs (for example with a cache or artifact) to compare against earlier
+runs.
 
 ## Coverage limits
 
