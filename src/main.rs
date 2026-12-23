@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, env, fs, path::PathBuf, time::Duration};
 
 const SITE: &str = "https://fieldwork-warehouse-inspection-workspace-q7m2x9k4.vercel.app";
-const API: &str = "https://printable-gardens-supervision-floors.trycloudflare.com";
-const AUTH: &str = "https://economics-utility-measurements-los.trycloudflare.com";
+const API: &str = "https://trademarks-represents-holidays-entries.trycloudflare.com";
+const AUTH: &str = "https://gourmet-code-waiting-neck.trycloudflare.com";
 
 fn origin(key: &str, default: &str) -> Result<String> {
     let value = env::var(key).unwrap_or_else(|_| default.into());
